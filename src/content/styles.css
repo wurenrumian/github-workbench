@@ -686,11 +686,6 @@ html.ghw-native-hidden body footer {
   font-weight: 600;
 }
 
-.ghw-link-btn.is-danger {
-  color: var(--ghw-danger);
-  font-weight: 600;
-}
-
 /* 关注的项目 · 挑选列表 */
 .ghw-picker-wrap {
   display: flex;

@@ -298,7 +298,8 @@ GHW.ui = (function () {
           {
             class: 'ghw-row ghw-notif ' + (it.unread ? 'is-unread' : 'is-read'),
             href: abs(it.href),
-            title: it.title
+            title: it.title,
+            dataset: { notifId: it.id || '' }
           },
           h('span', { class: 'ghw-row-icon', 'aria-hidden': 'true' }, GHW.icons.make(meta.name, meta.cls)),
           h(
@@ -938,9 +939,7 @@ GHW.ui = (function () {
     var notifTotal = h('span', { class: 'ghw-count is-hidden' });
     var notifMore = h('a', { class: 'ghw-panel-more', href: abs(LINKS.notifications), text: '全部' });
 
-    var clearArmed = false;
     var clearBusy = false;
-    var clearTimer = null;
     var notifClearLabel = h('span', { text: '清空' });
     var notifClearBtn = h(
       'button',
@@ -955,16 +954,6 @@ GHW.ui = (function () {
       notifClearLabel
     );
 
-    function disarmClear() {
-      clearArmed = false;
-      if (clearTimer) {
-        clearTimeout(clearTimer);
-        clearTimer = null;
-      }
-      notifClearBtn.classList.remove('is-danger');
-      notifClearLabel.textContent = '清空';
-    }
-
     function updateClearBtn() {
       var n = notifTabs.notifications.n || 0;
       var show = notifState.active === 'notifications' && (clearBusy || n > 0);
@@ -972,25 +961,12 @@ GHW.ui = (function () {
       notifClearBtn.disabled = clearBusy;
     }
 
+    /** 点一次就清空：归档本身可恢复，不用再拦一道确认 */
     function onClearClick() {
       if (clearBusy) return;
       var n = notifTabs.notifications.n || 0;
       if (!n) return;
 
-      if (!clearArmed) {
-        clearArmed = true;
-        notifClearBtn.classList.add('is-danger');
-        notifClearLabel.textContent = '确认清空 ' + n + ' 条？';
-        clearTimer = setTimeout(disarmClear, 4000);
-        return;
-      }
-
-      if (clearTimer) {
-        clearTimeout(clearTimer);
-        clearTimer = null;
-      }
-      clearArmed = false;
-      notifClearBtn.classList.remove('is-danger');
       clearBusy = true;
       notifClearBtn.disabled = true;
       notifClearLabel.textContent = '清空中…';
@@ -998,7 +974,7 @@ GHW.ui = (function () {
       if (ctx.onClearNotifications) ctx.onClearNotifications();
       else {
         clearBusy = false;
-        disarmClear();
+        notifClearLabel.textContent = '清空';
         updateClearBtn();
       }
     }
@@ -1023,7 +999,6 @@ GHW.ui = (function () {
         notifTabs[k].pane.classList.toggle('is-active', k === key);
       });
       notifMore.setAttribute('href', abs(notifTabs[key].href));
-      if (key !== 'notifications') disarmClear();
       updateNotifTotal();
       updateClearBtn();
 
@@ -1057,8 +1032,66 @@ GHW.ui = (function () {
 
       bodyEls[key] = pane;
       sections[key] = { count: countEl, body: pane, href: href, section: null };
-      notifTabs[key] = { tab: tab, pane: pane, count: countEl, href: href, n: null, unread: 0, loaded: false };
+      notifTabs[key] = {
+        tab: tab,
+        pane: pane,
+        count: countEl,
+        href: href,
+        n: null,
+        unread: 0,
+        loaded: false,
+        items: []
+      };
       return tab;
+    }
+
+    var NOTIF_EMPTY = {
+      notifications: ['收件箱是空的', 'GitHub 那边也是 All caught up'],
+      savedNotifications: ['没有保存的通知', null],
+      doneNotifications: ['还没有处理完的通知', null]
+    };
+
+    function notifEmptyOpts(name) {
+      var info = NOTIF_EMPTY[name] || ['没有通知', null];
+      return {
+        emptyText: info[0],
+        emptyHint: info[1],
+        emptyIcon:
+          name === 'notifications' ? 'bell' : name === 'savedNotifications' ? 'star' : 'check-circle'
+      };
+    }
+
+    /** 重新渲染收件箱（点开 / 归档失败都要原地改列表） */
+    function renderInbox(emptyOverride) {
+      var tab = notifTabs.notifications;
+      renderNotificationRows(
+        bodyEls.notifications,
+        tab.items.slice(0, settings.listLimit),
+        emptyOverride
+          ? { emptyText: emptyOverride.text, emptyHint: emptyOverride.hint, emptyIcon: emptyOverride.icon }
+          : notifEmptyOpts('notifications')
+      );
+      app.setCount('notifications', tab.items.length);
+    }
+
+    /** 归档 / 清空都会改「已完成」，点开时重新抓 */
+    function invalidateDoneTab() {
+      notifTabs.doneNotifications.loaded = false;
+      notifTabs.doneNotifications.n = null;
+      notifTabs.doneNotifications.count.textContent = '';
+      notifTabs.doneNotifications.count.classList.add('is-zero');
+      if (notifState.active === 'doneNotifications') selectNotifTab('doneNotifications');
+    }
+
+    /**
+     * 收件箱里的链接点开就自动归档（GitHub 的 Done），不是删除。
+     * 点下去先从列表里移除；同一标签页会马上导航走，Ctrl / ⌘ / 中键开新标签则留在原地。
+     */
+    function onNotificationOpen(row) {
+      var id = row.getAttribute('data-notif-id');
+      if (!id) return;
+      app.notificationOpened(id);
+      if (ctx.onArchiveNotification) ctx.onArchiveNotification(id);
     }
 
     var notificationsPanelEl = h(
@@ -1085,6 +1118,18 @@ GHW.ui = (function () {
         })
       )
     );
+
+    bodyEls.notifications.addEventListener('click', function (e) {
+      if (e.button !== 0 || e.defaultPrevented) return;
+      var row = e.target && e.target.closest ? e.target.closest('a.ghw-notif') : null;
+      if (row && bodyEls.notifications.contains(row)) onNotificationOpen(row);
+    });
+
+    bodyEls.notifications.addEventListener('auxclick', function (e) {
+      if (e.button !== 1) return;
+      var row = e.target && e.target.closest ? e.target.closest('a.ghw-notif') : null;
+      if (row && bodyEls.notifications.contains(row)) onNotificationOpen(row);
+    });
 
     var featureCol = h(
       'div',
@@ -1480,28 +1525,14 @@ GHW.ui = (function () {
 
         // notifications / savedNotifications / doneNotifications
         if (notifTabs[name]) {
-          var notifItems = data || [];
           var tab = notifTabs[name];
+          var notifItems = data || [];
           tab.loaded = true;
+          tab.items = notifItems;
           tab.unread = notifItems.filter(function (x) {
             return x.unread;
           }).length;
-          var notifEmpty = {
-            notifications: ['收件箱是空的', 'GitHub 那边也是 All caught up'],
-            savedNotifications: ['没有保存的通知', null],
-            doneNotifications: ['还没有处理完的通知', null]
-          };
-          var emptyInfo = notifEmpty[name] || ['没有通知', null];
-          renderNotificationRows(body, notifItems.slice(0, settings.listLimit), {
-            emptyText: emptyInfo[0],
-            emptyHint: emptyInfo[1],
-            emptyIcon:
-              name === 'notifications'
-                ? 'bell'
-                : name === 'savedNotifications'
-                  ? 'star'
-                  : 'check-circle'
-          });
+          renderNotificationRows(bodyEls[name], notifItems.slice(0, settings.listLimit), notifEmptyOpts(name));
           app.setCount(name, notifItems.length);
           return;
         }
@@ -1533,35 +1564,70 @@ GHW.ui = (function () {
       /** 清空收件箱成功：列表、计数、已完成缓存一起归位 */
       notificationsCleared: function (res) {
         clearBusy = false;
-        disarmClear();
+        notifClearLabel.textContent = '清空';
         var n = (res && res.cleared) || 0;
         var tab = notifTabs.notifications;
+        tab.items = [];
         tab.n = 0;
         tab.unread = 0;
         tab.loaded = true;
 
-        renderNotificationRows(bodyEls.notifications, [], {
-          emptyText: n ? '收件箱已清空' : '收件箱本来就是空的',
-          emptyHint: n ? '已把 ' + n + ' 条移到「已完成」，可以在 GitHub 找回' : null,
-          emptyIcon: 'check-circle'
+        renderInbox({
+          text: n ? '收件箱已清空' : '收件箱本来就是空的',
+          hint: n ? '已把 ' + n + ' 条移到「已完成」，可以在 GitHub 找回' : null,
+          icon: 'check-circle'
         });
-        app.setCount('notifications', 0);
 
         // 完成列表变了，下次点开重新抓（缓存已经在 API 层清掉）
-        notifTabs.doneNotifications.loaded = false;
-        notifTabs.doneNotifications.n = null;
-        notifTabs.doneNotifications.count.textContent = '';
-        notifTabs.doneNotifications.count.classList.add('is-zero');
-        if (notifState.active === 'doneNotifications') selectNotifTab('doneNotifications');
-
+        invalidateDoneTab();
         updateClearBtn();
+      },
+
+      /** 点开收件箱里的某条：先原地移除，再由上层去 GitHub 归档 */
+      notificationOpened: function (id) {
+        var tab = notifTabs.notifications;
+        if (!tab || !id) return;
+        var index = -1;
+        for (var i = 0; i < tab.items.length; i++) {
+          if (tab.items[i].id === id) {
+            index = i;
+            break;
+          }
+        }
+        if (index < 0) return;
+
+        var removed = tab.items[index];
+        tab.items = tab.items.slice(0, index).concat(tab.items.slice(index + 1));
+        tab.unread = tab.items.filter(function (x) {
+          return x.unread;
+        }).length;
+        tab.lastArchived = { id: id, item: removed, index: index };
+        renderInbox();
+        invalidateDoneTab();
+      },
+
+      /** 归档失败：把刚才乐观移除的那条放回原位，保留原有顺序 */
+      notificationArchiveFailed: function (id) {
+        var tab = notifTabs.notifications;
+        var last = tab && tab.lastArchived;
+        if (!last || last.id !== id) return;
+        var exists = tab.items.some(function (x) {
+          return x.id === id;
+        });
+        if (!exists) {
+          tab.items = tab.items.slice(0, last.index).concat([last.item], tab.items.slice(last.index));
+          tab.unread = tab.items.filter(function (x) {
+            return x.unread;
+          }).length;
+        }
+        tab.lastArchived = null;
+        renderInbox();
       },
 
       notificationsClearFailed: function () {
         clearBusy = false;
         notifClearBtn.disabled = false;
         notifClearLabel.textContent = '重试清空';
-        notifClearBtn.classList.remove('is-danger');
         updateClearBtn();
       },
 

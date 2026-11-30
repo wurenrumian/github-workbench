@@ -85,9 +85,9 @@
 - 收件箱为空时页面会渲染 “All caught up”，解析结果就是空数组——这不是抓取失败。
 - 「已保存 / 已完成」按需抓，各自独立缓存，避免每次打开首页都多下载两个 160 KB 的页面。
 
-## 通知的写操作：清空收件箱
+## 通知的写操作：清空收件箱 / 点开即归档
 
-面板上的「清空」调用 GitHub 自己的批量归档表单，不是自造接口：
+面板上的「清空」和「点开某条通知」都调用 GitHub 自己的批量归档表单，不是自造接口：
 
 ```
 POST /notifications/beta/archive
@@ -97,7 +97,8 @@ authenticity_token=…&notification_ids[]=NT_…&notification_ids[]=NT_…
 ```
 
 - 返回 `200` + **空 body**，不跳转、不回 JSON，成功只看状态码。
-- `authenticity_token` 是会话级的，从页面里任一 `form[action*="/notifications/beta/"]` 拿一个就能复用；但要现抓页面，不要用缓存里的旧 token。
+- `authenticity_token` 是会话级的，从页面里任一 `form[action*="/notifications/beta/"]` 拿一个就能复用。抓 `/notifications` 时顺手把表单缓存起来（最久 24 小时），首页挂载时读回内存；收件箱来自缓存时会在后台补一次。点通知时不用现抓页面，遇到 `422` 会自动重抓一次再试。
+- 点收件箱里的链接时页面马上会导航走，所以归档 POST 用 `fetch(..., { keepalive: true })`，避免请求随页面卸载被取消。Ctrl/⌘/中键开新标签时，当前列表会先把那一行原地移除。
 - 只提交本次抓到的通知 ID（页面首屏 50 条，解析上限 60），不发 `mark_all`，避免一次动到看不见的数据。
 - 这是「移到已完成」，不是删除；`?query=is:done` 里能看到，`/notifications/beta/unarchive` 可以移回来。
 - 归档会让通知变成已读；如果只是想去掉未读角标，GitHub 另一个表单是 `/notifications/beta/mark` + `mark_all`（面板暂未使用）。

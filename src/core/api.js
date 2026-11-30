@@ -12,6 +12,12 @@ GHW.api = (function () {
   var STORE = GHW.store;
   var inflight = {};
 
+  // 通知归档表单（action + authenticity_token）。点收件箱里的条目时页面马上会跳走，
+  // 没时间现抓 token，所以随 /notifications 一起缓存，并在页面打开时提前读回内存。
+  var notifBulk = null;
+  var NOTIF_BULK_CACHE = 'notificationsBulk';
+  var NOTIF_BULK_TTL = 24 * 60; // 分钟；token 是会话级的，失效后会在归档失败时重新抓
+
   function getLogin() {
     var meta = document.querySelector('meta[name="user-login"]');
     var v = meta && meta.getAttribute('content');
@@ -72,15 +78,19 @@ GHW.api = (function () {
   /**
    * 提交通知页的批量操作表单。GitHub 对这类 POST 返回 200 + 空 body，
    * 不跟随跳转也不回 JSON，所以成功只看状态码。
+   *
+   * keepalive 用于「用户点了链接、页面马上要跳走」的场景：
+   * 普通 fetch 会随页面卸载被取消，keepalive 的请求会继续发完。
    */
-  function postForm(path, token, ids) {
+  function postForm(path, token, ids, opts) {
     var body = new URLSearchParams();
     body.set('authenticity_token', token);
     (ids || []).forEach(function (id) {
       body.append('notification_ids[]', id);
     });
 
-    var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var keepalive = !!(opts && opts.keepalive);
+    var controller = !keepalive && typeof AbortController !== 'undefined' ? new AbortController() : null;
     var timer = controller ? setTimeout(function () { controller.abort(); }, 20000) : null;
 
     return fetch(path, {
@@ -91,6 +101,7 @@ GHW.api = (function () {
         Accept: 'text/html'
       },
       cache: 'no-store',
+      keepalive: keepalive,
       body: body.toString(),
       signal: controller ? controller.signal : undefined
     })
@@ -178,6 +189,7 @@ GHW.api = (function () {
      */
     notifications: function () {
       return fetchHtml('/notifications').then(function (doc) {
+        rememberBulk(P.parseNotificationBulk(doc));
         return P.parseNotifications(doc, 60);
       });
     },
@@ -202,6 +214,73 @@ GHW.api = (function () {
   };
 
   /**
+   * 记住归档表单，并顺手写进缓存。点收件箱链接时要同步可用，
+   * 所以同一个 token 也会在页面打开时由 hydrateNotificationBulk() 读回内存。
+   */
+  function rememberBulk(bulk) {
+    if (!bulk || !bulk.archive || !bulk.archive.token) return null;
+    notifBulk = bulk.archive;
+    STORE.cacheSet(NOTIF_BULK_CACHE, notifBulk);
+    return notifBulk;
+  }
+
+  /** 页面打开时把上次缓存的 token 读回内存；失败也不影响正常加载 */
+  function hydrateNotificationBulk() {
+    return STORE.cacheGet(NOTIF_BULK_CACHE, NOTIF_BULK_TTL).then(function (hit) {
+      if (!hit || hit.stale || !hit.data || !hit.data.token) return null;
+      if (!notifBulk) notifBulk = hit.data;
+      return notifBulk;
+    });
+  }
+
+  /** 拿到可用的归档表单；缓存的 token 失效时 force 重新抓一次页面 */
+  function ensureBulk(force) {
+    if (!force && notifBulk && notifBulk.token) return Promise.resolve(notifBulk);
+    return fetchHtml('/notifications').then(function (doc) {
+      var bulk = rememberBulk(P.parseNotificationBulk(doc));
+      if (!bulk) {
+        var err = new Error('没拿到 GitHub 的归档表单，可能是页面结构变了');
+        err.code = 'NO_FORM';
+        throw err;
+      }
+      return bulk;
+    });
+  }
+
+  /** 收件箱来自缓存、内存里又没有 token 时，在后台补一次（失败就等下次加载） */
+  function prefetchNotificationBulk() {
+    if (notifBulk && notifBulk.token) return Promise.resolve(notifBulk);
+    return ensureBulk(false).catch(function () {
+      return null;
+    });
+  }
+
+  /**
+   * 归档单条通知（收件箱里点开链接时自动调用）。
+   * 页面可能立刻跳走，所以 POST 用 keepalive；缓存的 token 过期（422）时重抓一次再试。
+   */
+  function archiveNotification(id) {
+    if (!id) return Promise.resolve({ archived: 0 });
+
+    function send(force) {
+      return ensureBulk(force).then(function (bulk) {
+        return postForm(bulk.action, bulk.token, [id], { keepalive: true });
+      });
+    }
+
+    return send(false)
+      .catch(function (err) {
+        if (err && err.code === 'HTTP_422') return send(true);
+        throw err;
+      })
+      .then(function () {
+        return Promise.all([STORE.cacheClear('notifications'), STORE.cacheClear('doneNotifications')]).then(function () {
+          return { archived: 1 };
+        });
+      });
+  }
+
+  /**
    * 清空收件箱：把当前收件箱里的通知全部标为 Done（移到「已完成」）。
    *
    * 这不是删除——GitHub 的完成/归档可以在 /notifications?query=is:done 找回。
@@ -212,6 +291,7 @@ GHW.api = (function () {
     return fetchHtml('/notifications').then(function (doc) {
       var items = P.parseNotifications(doc, 60);
       var bulk = P.parseNotificationBulk(doc);
+      rememberBulk(bulk);
       var ids = items
         .map(function (it) {
           return it.id;
@@ -355,6 +435,9 @@ GHW.api = (function () {
     load: load,
     repoMeta: repoMeta,
     clearNotifications: clearNotifications,
+    archiveNotification: archiveNotification,
+    hydrateNotificationBulk: hydrateNotificationBulk,
+    prefetchNotificationBulk: prefetchNotificationBulk,
     sources: Object.keys(SOURCES)
   };
 })();

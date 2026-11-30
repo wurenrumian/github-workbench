@@ -70,6 +70,7 @@ const app = GHW.ui.create({
   onRetry: (n) => calls.push('retry:' + n),
   onLoadTab: (n) => calls.push('load:' + n),
   onClearNotifications: () => calls.push('clear'),
+  onArchiveNotification: (id) => calls.push('archive:' + id),
   onSavePicks: (picks) => (calls.picks = picks)
 });
 document.body.appendChild(app.el);
@@ -198,6 +199,7 @@ console.log('\n[通知面板]');
   app.apply('notifications', {
     data: [
       {
+        id: 'NT_1',
         type: 'pr',
         state: 'open',
         title: '修正时区换算',
@@ -211,6 +213,7 @@ console.log('\n[通知面板]');
         updated: '2026-11-22T08:10:00Z'
       },
       {
+        id: 'NT_2',
         type: 'issue',
         state: 'open',
         title: '白屏问题',
@@ -279,17 +282,13 @@ console.log('\n[通知面板]');
     assert(btn && !btn.classList.contains('is-hidden'), '清空按钮没显示');
     assert(btn.textContent === '清空', `按钮文案是 ${btn.textContent}`);
   });
-  check('第一次点「清空」进入确认，不发请求', () => {
+  check('第一次点「清空」直接触发，不再二次确认', () => {
     const btn = panel.querySelector('.ghw-link-btn');
     const before = calls.filter((c) => c === 'clear').length;
     btn.click();
-    assert(/确认清空 2 条/.test(btn.textContent), `按钮文案是 ${btn.textContent}`);
-    assert(btn.classList.contains('is-danger'), '没有危险色');
-    assert(calls.filter((c) => c === 'clear').length === before, '第一次点击不该发请求');
-  });
-  check('第二次点确认才触发清空', () => {
-    panel.querySelector('.ghw-link-btn').click();
-    assert(calls.includes('clear'), calls.join(','));
+    assert(calls.filter((c) => c === 'clear').length === before + 1, calls.join(','));
+    assert(btn.textContent === '清空中…', `按钮文案是 ${btn.textContent}`);
+    assert(btn.disabled, '清空中按钮应禁用');
   });
   check('清空成功后列表归零、按钮收起', () => {
     app.notificationsCleared({ cleared: 2 });
@@ -303,6 +302,7 @@ console.log('\n[通知面板]');
     app.apply('notifications', {
       data: [
         {
+          id: 'NT_9',
           type: 'issue',
           state: 'open',
           title: '失败后重试',
@@ -320,11 +320,49 @@ console.log('\n[通知面板]');
     panel.querySelectorAll('.ghw-tab')[0].click();
     const btn = panel.querySelector('.ghw-link-btn');
     btn.click();
-    btn.click();
     app.notificationsClearFailed(new Error('boom'));
     assert(btn.textContent === '重试清空', `按钮文案是 ${btn.textContent}`);
     assert(!btn.disabled, '按钮还禁用着');
     assert(!btn.classList.contains('is-hidden'), '按钮被藏起来了');
+  });
+
+  check('点收件箱里的链接会自动归档并原地移除', () => {
+    const inbox = panel.querySelectorAll('.ghw-tab-pane')[0];
+    const row = inbox.querySelector('.ghw-row');
+    assert(row.getAttribute('data-notif-id') === 'NT_9', `行上的 id 是 ${row.getAttribute('data-notif-id')}`);
+    row.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+    assert(calls.includes('archive:NT_9'), calls.join(','));
+    assert(!inbox.querySelector('.ghw-row'), '点击后该行还在');
+    assert(inbox.querySelector('.ghw-empty'), '移除唯一一条后没有空状态');
+    assert(panel.querySelectorAll('.ghw-tab')[0].textContent.includes('0'), 'tab 计数没减');
+  });
+  check('归档失败后把该行放回去', () => {
+    app.apply('notifications', {
+      data: [
+        {
+          id: 'NT_10',
+          type: 'issue',
+          state: 'open',
+          title: '归档失败',
+          href: '/a/b/issues/10',
+          repo: 'a/b',
+          repoFullName: 'a/b',
+          number: 10,
+          unread: true,
+          reason: 'mention',
+          reasonText: '提到了你',
+          updated: '2026-11-20T09:00:00Z'
+        }
+      ]
+    });
+    const inbox = panel.querySelectorAll('.ghw-tab-pane')[0];
+    inbox.querySelector('.ghw-row').dispatchEvent(
+      new window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })
+    );
+    assert(!inbox.querySelector('.ghw-row'), '点击后该行还在');
+    app.notificationArchiveFailed('NT_10');
+    assert(inbox.querySelector('.ghw-row'), '失败后没有放回该行');
+    assert(inbox.querySelector('.ghw-row').getAttribute('data-notif-id') === 'NT_10', '放回的条目不对');
   });
 
   check('空收件箱走空状态', () => {

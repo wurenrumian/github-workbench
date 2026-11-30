@@ -73,6 +73,10 @@
       function (res) {
         if (!state.mounted || !state.app) return;
         state.app.apply(name, res);
+        // 收件箱来自缓存时，把归档 token 提前备好，点通知时才能立刻发请求
+        if (name === 'notifications' && res.fromCache && API.prefetchNotificationBulk) {
+          API.prefetchNotificationBulk();
+        }
         if (name === 'starred') prefetchStarredMeta();
         if (res.error) {
           state.app.setFooter('部分数据是旧缓存（' + (res.error.message || '抓取失败') + '）', true);
@@ -233,6 +237,20 @@
           }
         );
       },
+      onArchiveNotification: function (id) {
+        if (!id) return;
+        API.archiveNotification(id).then(
+          function (res) {
+            if (!state.mounted || !state.app || !res.archived) return;
+            state.app.setFooter('已归档这条通知 · 可在「已完成」找回');
+          },
+          function (err) {
+            if (!state.mounted || !state.app) return;
+            state.app.notificationArchiveFailed(id);
+            state.app.setFooter('自动归档失败：' + ((err && err.message) || '未知错误'), true);
+          }
+        );
+      },
       onSavePicks: function (picks) {
         STORE.saveSettings({ starredPicks: picks }).then(function (s) {
           state.settings = s;
@@ -271,6 +289,8 @@
     applyNativeVisibility();
     // 原生内容已经藏好、工作台已经插进 DOM，这时候撤遮罩才不会有中间帧
     revealBoot('工作台已挂载 · ' + plan.mode);
+    // 点收件箱链接时要立刻发出归档请求，先把 token 读回内存（不额外发请求）
+    if (state.settings.panels.notifications && API.hydrateNotificationBulk) API.hydrateNotificationBulk();
     loadAll({ force: false });
   }
 
