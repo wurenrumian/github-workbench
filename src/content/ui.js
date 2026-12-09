@@ -99,8 +99,8 @@ GHW.ui = (function () {
   /* 悬浮提示跟个人主页的热力图一致：深色小气泡，显示当天日期和贡献次数。
      气泡挂在 body 上——热力图的横向滚动容器会裁掉子元素，放进格子或面板里都浮不出去；
      全局只保留一个，鼠标离开格子、滚动、重新渲染时移除。
-     和原生 title 一样不跟手：在同一格子上停留约 1 秒才弹，划过去不会闪一串提示。 */
-  var HEAT_TIP_DELAY = 1000;
+     和原生 title 一样不跟手：在同一格子上停留约 0.5 秒才弹，划过去不会闪一串提示。 */
+  var HEAT_TIP_DELAY = 500;
   var heatGrid = null;
   var heatTip = null;
   var heatTipCell = null;

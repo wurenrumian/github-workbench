@@ -116,9 +116,9 @@ console.log('\n[贡献日历]');
     hoverCell.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }));
     assert(!document.querySelector('.ghw-heat-tip'), '提示没有延迟就出现了');
   });
-  // 提示是 hover 约 1 秒后才出现，等计时到点再断言
-  await new Promise((r) => setTimeout(r, 1150));
-  check('停留约 1 秒后显示日期和贡献次数', () => {
+  // 提示是 hover 约 0.5 秒后才出现，等计时到点再断言
+  await new Promise((r) => setTimeout(r, 650));
+  check('停留约半秒后显示日期和贡献次数', () => {
     const tip = document.querySelector('.ghw-heat-tip.is-on');
     assert(tip, '没有悬浮提示');
     assert(/次贡献|没有贡献/.test(tip.textContent), `缺少次数：${tip.textContent}`);
