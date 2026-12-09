@@ -1520,6 +1520,45 @@ html.ghw-native-hidden body footer {
   background: var(--ghw-l4);
 }
 
+/* 悬浮提示：跟个人主页的热力图一样，深色小气泡显示当天日期和次数。
+   气泡挂在 body 上（见 ui.js），所以这里直接用 GitHub 的强调色 token，
+   不依赖 .ghw-root 上的 --ghw-* 变量。 */
+.ghw-heat-tip {
+  position: fixed;
+  z-index: 9999;
+  max-width: 240px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bgColor-emphasis, #25292e);
+  color: var(--fgColor-onEmphasis, #ffffff);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif;
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: center;
+  pointer-events: none;
+  box-shadow: 0 3px 12px color-mix(in srgb, #000 22%, transparent);
+  opacity: 0;
+  transform: translateY(2px);
+  transition: opacity 0.08s ease, transform 0.08s ease;
+}
+
+.ghw-heat-tip.is-on {
+  opacity: 1;
+  transform: none;
+}
+
+.ghw-heat-tip b {
+  display: block;
+  font-weight: 600;
+}
+
+.ghw-heat-tip span {
+  display: block;
+  font-size: 11px;
+  white-space: nowrap;
+  opacity: 0.8;
+}
+
 .ghw-heat-legend {
   display: flex;
   align-items: center;

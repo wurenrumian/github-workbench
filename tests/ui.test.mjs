@@ -105,9 +105,23 @@ console.log('\n[贡献日历]');
     assert(chart.getAttribute('tabindex') === '0', '滚动区域不能键盘聚焦');
     assert(/贡献热力图/.test(chart.getAttribute('aria-label') || ''), '缺少无障碍说明');
   });
-  check('格子上有日期和贡献次数提示', () => {
+  check('格子上带日期和贡献次数', () => {
     const cell = document.querySelector('.ghw-heat-cell[data-level="1"]');
-    assert(/次贡献/.test(cell.getAttribute('title')), 'title 缺失');
+    assert(/^\d{4}-\d{2}-\d{2}$/.test(cell.dataset.date), 'data-date 缺失');
+    assert(/^\d+$/.test(cell.dataset.count), 'data-count 缺失');
+    assert(!cell.hasAttribute('title'), '还有原生 title，会和悬浮提示重复');
+  });
+  check('悬浮格子显示日期和贡献次数', () => {
+    const cell = document.querySelector('.ghw-heat-cell[data-level="1"]');
+    cell.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }));
+    const tip = document.querySelector('.ghw-heat-tip.is-on');
+    assert(tip, '没有悬浮提示');
+    assert(/次贡献|没有贡献/.test(tip.textContent), `缺少次数：${tip.textContent}`);
+    assert(/\d{4}年\d{1,2}月\d{1,2}日/.test(tip.textContent), `缺少日期：${tip.textContent}`);
+  });
+  check('移开格子后悬浮提示收起', () => {
+    document.body.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }));
+    assert(!document.querySelector('.ghw-heat-tip'), '提示没收起');
   });
 }
 

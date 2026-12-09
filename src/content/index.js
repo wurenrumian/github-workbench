@@ -303,6 +303,7 @@
   }
 
   function unmount() {
+    if (UI.hideHeatTip) UI.hideHeatTip();
     if (state.root && state.root.parentNode) state.root.parentNode.removeChild(state.root);
     if (state.pane) {
       state.pane.classList.remove('ghw-native-pane');

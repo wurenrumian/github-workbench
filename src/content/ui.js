@@ -94,14 +94,77 @@ GHW.ui = (function () {
 
   /* ------------------------------------------------------------- 贡献日历 */
 
+  var WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
+  /* 悬浮提示跟个人主页的热力图一致：深色小气泡，显示当天日期和贡献次数。
+     气泡挂在 body 上——热力图的横向滚动容器会裁掉子元素，放进格子或面板里都浮不出去；
+     全局只保留一个，鼠标离开格子、滚动、重新渲染时移除。 */
+  var heatGrid = null;
+  var heatTip = null;
+
+  function heatTipDate(key) {
+    var p = key.split('-');
+    var y = Number(p[0]);
+    var m = Number(p[1]);
+    var d = Number(p[2]);
+    var weekday = WEEKDAYS[new Date(y, m - 1, d).getDay()] || '';
+    return y + '年' + m + '月' + d + '日 · ' + weekday;
+  }
+
+  function heatTipHide() {
+    if (!heatTip) return;
+    if (heatTip.parentNode) heatTip.parentNode.removeChild(heatTip);
+    heatTip = null;
+  }
+
+  function heatTipShow(cell) {
+    var date = cell.getAttribute('data-date');
+    if (!date) return;
+    var count = parseInt(cell.getAttribute('data-count'), 10);
+    if (isNaN(count)) count = parseInt(cell.getAttribute('data-level'), 10) || 0;
+
+    if (!heatTip) {
+      heatTip = h('div', { class: 'ghw-heat-tip', role: 'tooltip' });
+      document.body.appendChild(heatTip);
+    }
+    heatTip.textContent = '';
+    heatTip.appendChild(h('b', { text: count ? count + ' 次贡献' : '没有贡献' }));
+    heatTip.appendChild(h('span', { text: heatTipDate(date) }));
+
+    // 居中在格子上方；贴边时夹进视口，顶部放不下就翻到格子下方
+    var r = cell.getBoundingClientRect();
+    var tw = heatTip.offsetWidth;
+    var th = heatTip.offsetHeight;
+    var left = Math.round(r.left + r.width / 2 - tw / 2);
+    left = Math.max(8, Math.min(left, (window.innerWidth || 0) - tw - 8));
+    var top = Math.round(r.top - th - 6);
+    if (top < 8) top = Math.round(r.bottom + 6);
+    heatTip.style.left = left + 'px';
+    heatTip.style.top = top + 'px';
+    heatTip.classList.add('is-on');
+  }
+
+  // 鼠标在格子上进出时切换提示；移到别处（包括页面其它区域）立即收掉
+  document.addEventListener('mouseover', function (e) {
+    if (!heatGrid) return;
+    var cell = e.target && e.target.closest ? e.target.closest('.ghw-heat-cell[data-date]') : null;
+    if (cell && heatGrid.contains(cell)) heatTipShow(cell);
+    else heatTipHide();
+  });
+
+  // 滚动热力图或整页时格子已经不在指针下方，提示跟着撤掉（capture 才能收到元素内滚动）
+  document.addEventListener('scroll', heatTipHide, true);
+
   function renderContributions(body, data) {
     body.textContent = '';
+    heatTipHide();
 
     var days = data.days;
     var first = new Date(days[0].date + 'T00:00:00');
     var pad = first.getDay(); // 0=周日，网格行也是从周日开始
 
     var grid = h('div', { class: 'ghw-heat-grid' });
+    heatGrid = grid;
     for (var p = 0; p < pad; p++) {
       grid.appendChild(h('div', { class: 'ghw-heat-cell is-pad' }));
     }
@@ -110,7 +173,8 @@ GHW.ui = (function () {
         h('div', {
           class: 'ghw-heat-cell',
           'data-level': String(d.level),
-          title: d.date + ' · ' + (d.count ? d.count + ' 次贡献' : '没有贡献')
+          'data-date': d.date,
+          'data-count': String(d.count == null ? d.level : d.count)
         })
       );
     });
@@ -1683,7 +1747,7 @@ GHW.ui = (function () {
     return app;
   }
 
-  return { create: create };
+  return { create: create, hideHeatTip: heatTipHide };
 })();
 
 
