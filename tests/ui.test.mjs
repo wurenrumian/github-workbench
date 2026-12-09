@@ -111,9 +111,14 @@ console.log('\n[贡献日历]');
     assert(/^\d+$/.test(cell.dataset.count), 'data-count 缺失');
     assert(!cell.hasAttribute('title'), '还有原生 title，会和悬浮提示重复');
   });
-  check('悬浮格子显示日期和贡献次数', () => {
-    const cell = document.querySelector('.ghw-heat-cell[data-level="1"]');
-    cell.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }));
+  const hoverCell = document.querySelector('.ghw-heat-cell[data-level="1"]');
+  check('刚悬浮时不立刻弹提示', () => {
+    hoverCell.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }));
+    assert(!document.querySelector('.ghw-heat-tip'), '提示没有延迟就出现了');
+  });
+  // 提示是 hover 约 1 秒后才出现，等计时到点再断言
+  await new Promise((r) => setTimeout(r, 1150));
+  check('停留约 1 秒后显示日期和贡献次数', () => {
     const tip = document.querySelector('.ghw-heat-tip.is-on');
     assert(tip, '没有悬浮提示');
     assert(/次贡献|没有贡献/.test(tip.textContent), `缺少次数：${tip.textContent}`);
