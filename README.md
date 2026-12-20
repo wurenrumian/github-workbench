@@ -199,4 +199,4 @@ npm test
 
 ## License
 
-MIT
+MITNC-1.0 (MIT + NO CLAUDE) — see [LICENSE](LICENSE).
